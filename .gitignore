@@ -1,0 +1,9 @@
+# Skrabede annoncedata (beskrivelser kan indeholde telefonnumre o.l.)
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+.DS_Store
+__pycache__/
+.venv/
