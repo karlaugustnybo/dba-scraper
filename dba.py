@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 SEARCH_URL = "https://www.dba.dk/recommerce/forsale/search/api/search/SEARCH_ID_BAP_COMMON"
 USER_AGENT = "Mozilla/5.0 (personal DBA search script)"
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS categories (
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def get(url: str, tries: int = 4) -> str:
@@ -126,7 +126,7 @@ def to_row(doc: dict, category: str) -> dict:
         "price": (doc.get("price") or {}).get("amount"),
         "location": doc.get("location"),
         "seller": "forhandler" if "retailer" in doc.get("flags", []) else "privat",
-        "published": datetime.fromtimestamp(doc["timestamp"] / 1000, timezone.utc).isoformat(timespec="seconds"),
+        "published": datetime.fromtimestamp(doc["timestamp"] / 1000, UTC).isoformat(timespec="seconds"),
         "url": doc["canonical_url"],
     }
 
@@ -143,7 +143,9 @@ def crawl(params: list[tuple[str, str]], category: str, pool: ThreadPoolExecutor
     keys = dict(params)
 
     if count > 2 * MAX_RESULTS and "location" not in keys:
-        regions = [i["value"] for f in first["filters"] if f["name"] == "location" for i in f["filter_items"] if i["hits"]]
+        regions = [
+            i["value"] for f in first["filters"] if f["name"] == "location" for i in f["filter_items"] if i["hits"]
+        ]
         return [row for value in regions for row in crawl([*params, ("location", value)], category, pool)]
 
     if count > 2 * MAX_RESULTS:
@@ -189,7 +191,7 @@ def upsert(db: sqlite3.Connection, rows: list[dict], seen_at: str) -> int:
     return db.total_changes - before
 
 
-LD_JSON = re.compile(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', re.S)
+LD_JSON = re.compile(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', re.DOTALL)
 
 
 def description(url: str) -> str | None:
@@ -235,7 +237,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--full", action="store_true", help="hent alle annoncer, opdatér priser og markér fjernede")
     p.add_argument("--cat", action="append", default=[], metavar="ID", help="tilføj kategori (kan gentages)")
-    p.add_argument("--list", nargs="?", const="", metavar="ID", help="vis underkategorier af ID (ellers hovedkategorier)")
+    p.add_argument(
+        "--list", nargs="?", const="", metavar="ID", help="vis underkategorier af ID (ellers hovedkategorier)"
+    )
     p.add_argument("--db", default="dba.sqlite", help="databasefil (standard: dba.sqlite)")
     p.add_argument("--workers", type=int, default=8, help="samtidige requests (standard: 8)")
     p.add_argument("--no-details", action="store_true", help="spring beskrivelser over")
@@ -274,7 +278,7 @@ def main() -> None:
             if full:
                 rows = crawl(params, cat, pool)
             else:
-                since = datetime.fromtimestamp(datetime.fromisoformat(newest).timestamp() - OVERLAP_S, timezone.utc)
+                since = datetime.fromtimestamp(datetime.fromisoformat(newest).timestamp() - OVERLAP_S, UTC)
                 rows = recent(params, cat, since.isoformat(timespec="seconds"))
             unique = {r["id"]: r for r in rows}
             known = {r[0] for r in db.execute("SELECT id FROM ads WHERE category = ?", (cat,))}
